@@ -1,0 +1,211 @@
+<!doctype html>
+<html lang="id">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=1920, height=1080" />
+    <title>FastAINews Intro - 06 November 2026</title>
+    <script src="https://cdn.jsdelivr.net/npm/gsap@3.14.2/dist/gsap.min.js"></script>
+    <style>
+      * { box-sizing: border-box; }
+      body {
+        margin: 0; padding: 0; background: #05070d; color: #ffffff;
+        font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+        overflow: hidden;
+      }
+      #root {
+        position: relative; width: 100%; height: 100%;
+        background: #05070d; overflow: hidden;
+      }
+      .bg-ambient {
+        position: absolute; inset: 0;
+        background:
+          radial-gradient(circle at 15% 20%, rgba(56, 189, 248, 0.22) 0%, transparent 45%),
+          radial-gradient(circle at 85% 30%, rgba(239, 68, 68, 0.18) 0%, transparent 45%),
+          radial-gradient(circle at 50% 85%, rgba(245, 158, 11, 0.15) 0%, transparent 50%),
+          linear-gradient(180deg, #05070d 0%, #0a0e1a 100%);
+      }
+      .grid-cyber {
+        position: absolute; inset: 0;
+        background-image:
+          linear-gradient(rgba(255, 255, 255, 0.035) 1px, transparent 1px),
+          linear-gradient(90deg, rgba(255, 255, 255, 0.035) 1px, transparent 1px);
+        background-size: 72px 72px;
+      }
+      .scanline {
+        position: absolute; inset: 0;
+        background: linear-gradient(180deg, transparent 50%, rgba(0, 0, 0, 0.25) 51%);
+        background-size: 100% 4px; pointer-events: none; opacity: 0.6;
+      }
+      .container {
+        position: absolute; inset: 0;
+        display: flex; flex-direction: column; justify-content: center; align-items: center;
+        padding: 70px 90px; z-index: 10;
+      }
+      .badge-wrap {
+        display: inline-flex; align-items: center; gap: 14px;
+        background: rgba(15, 23, 42, 0.9); border: 1px solid rgba(56, 189, 248, 0.5);
+        border-radius: 9999px; padding: 10px 28px; margin-bottom: 22px;
+        box-shadow: 0 0 30px rgba(56, 189, 248, 0.25);
+      }
+      .badge-pulse {
+        width: 12px; height: 12px; background: #38bdf8; border-radius: 50%;
+        box-shadow: 0 0 14px #38bdf8;
+      }
+      .badge-text {
+        font-size: 17px; font-weight: 800; letter-spacing: 3.5px;
+        color: #38bdf8; text-transform: uppercase;
+      }
+      .main-title {
+        font-size: 68px; font-weight: 950; text-align: center; line-height: 1.12;
+        max-width: 1550px; margin: 0 0 16px 0; letter-spacing: -1px;
+        background: linear-gradient(180deg, #ffffff 30%, #e2e8f0 70%, #94a3b8 100%);
+        -webkit-background-clip: text; -webkit-text-fill-color: transparent;
+        text-shadow: 0 4px 40px rgba(0, 0, 0, 0.8);
+      }
+      .sub-title {
+        font-size: 25px; font-weight: 500; color: #cbd5e1; text-align: center;
+        max-width: 1350px; margin: 0 0 48px 0; line-height: 1.45;
+      }
+      .sub-title span {
+        color: #f59e0b; font-weight: 800;
+      }
+      .cards-grid {
+        display: grid; grid-template-columns: repeat(3, 1fr); gap: 32px;
+        width: 100%; max-width: 1550px;
+      }
+      .hook-card {
+        border-radius: 22px; padding: 34px 30px; backdrop-filter: blur(14px);
+        box-shadow: 0 20px 45px rgba(0, 0, 0, 0.5);
+        position: relative; overflow: hidden;
+      }
+      .card-1 {
+        background: rgba(10, 24, 40, 0.88); border: 1px solid rgba(56, 189, 248, 0.35);
+      }
+      .card-1::before {
+        content: ""; position: absolute; top: 0; left: 0; right: 0; height: 4px;
+        background: linear-gradient(90deg, #38bdf8, #0284c7);
+      }
+      .card-2 {
+        background: rgba(32, 16, 12, 0.88); border: 1px solid rgba(239, 68, 68, 0.35);
+      }
+      .card-2::before {
+        content: ""; position: absolute; top: 0; left: 0; right: 0; height: 4px;
+        background: linear-gradient(90deg, #ef4444, #f59e0b);
+      }
+      .card-3 {
+        background: rgba(18, 12, 32, 0.88); border: 1px solid rgba(168, 85, 247, 0.35);
+      }
+      .card-3::before {
+        content: ""; position: absolute; top: 0; left: 0; right: 0; height: 4px;
+        background: linear-gradient(90deg, #a855f7, #6366f1);
+      }
+      .card-tag {
+        font-size: 13px; font-weight: 850; letter-spacing: 2.5px; text-transform: uppercase; margin-bottom: 12px;
+      }
+      .card-1 .card-tag { color: #38bdf8; }
+      .card-2 .card-tag { color: #f87171; }
+      .card-3 .card-tag { color: #c084fc; }
+
+      .card-h3 {
+        font-size: 24px; font-weight: 900; color: #ffffff; margin: 0 0 10px 0; line-height: 1.25;
+      }
+      .card-p {
+        font-size: 16px; font-weight: 500; color: #94a3b8; line-height: 1.5; margin: 0;
+      }
+
+      .ticker-bar {
+        position: absolute; bottom: 28px;
+        font-size: 16px; font-weight: 750; letter-spacing: 2px; color: #64748b;
+        text-transform: uppercase; display: flex; align-items: center; gap: 16px;
+      }
+      .ticker-bar strong { color: #f8fafc; font-weight: 900; }
+      .ticker-dot { width: 6px; height: 6px; background: #38bdf8; border-radius: 50%; }
+    </style>
+  </head>
+  <body>
+    <div id="root" data-composition-id="long-hook-20261106" data-width="1920" data-height="1080" data-duration="7">
+      <div class="bg-ambient"></div>
+      <div class="grid-cyber"></div>
+      <div class="scanline"></div>
+
+      <div class="container">
+        <div id="hook-badge" class="badge-wrap">
+          <div class="badge-pulse"></div>
+          <div class="badge-text">FAST AI NEWS INTEL // EDISI 06 NOVEMBER 2026</div>
+        </div>
+
+        <h1 id="hook-title" class="main-title">
+          KEDAULATAN FISIK DAN ILUSI KONTROL
+        </h1>
+
+        <p id="hook-sub" class="sub-title">
+          Ketika ambisi digital membentur <span>batas nyata jaringan listrik</span> dan privasi ruang tamu mulai dikomersialisasi.
+        </p>
+
+        <div class="cards-grid">
+          <div class="hook-card card-1" id="card-1">
+            <div class="card-tag">01 // DISRUPSI AGEN TRAVEL</div>
+            <div class="card-h3">Airbnb Rebut Rantai Nilai 2027</div>
+            <div class="card-p">
+              Transformasi total platform akomodasi menjadi ekosistem agen otonom end-to-end.
+            </div>
+          </div>
+
+          <div class="hook-card card-2" id="card-2">
+            <div class="card-tag">02 // BATAS FISIK ENERGI</div>
+            <div class="card-h3">Krisis Listrik Texas & Data Center</div>
+            <div class="card-p">
+              Beban puncak trafo ERCOT dan langkah defensif OpenAI membuka transparansi mega-proyek.
+            </div>
+          </div>
+
+          <div class="hook-card card-3" id="card-3">
+            <div class="card-tag">03 // PEDANG BERMATA DUA</div>
+            <div class="card-h3">GPT-6 Cyber & Invasi Ruang Tamu</div>
+            <div class="card-p">
+              Arsitektur senjata siber ganda dan penetrasi sensor Gemini for Home via AT&T.
+            </div>
+          </div>
+        </div>
+
+        <div id="hook-ticker" class="ticker-bar">
+          <span>INVESTIGASI 72 JAM</span>
+          <div class="ticker-dot"></div>
+          <strong>AIRBNB 2027</strong>
+          <div class="ticker-dot"></div>
+          <strong>WIRED ADS IN CHATBOTS</strong>
+          <div class="ticker-dot"></div>
+          <strong>TEXAS GRID LIMITS</strong>
+          <div class="ticker-dot"></div>
+          <strong>GPT-6 CYBER</strong>
+          <div class="ticker-dot"></div>
+          <strong>AI PACS LOBBYING</strong>
+          <div class="ticker-dot"></div>
+          <strong>GEMINI FOR HOME</strong>
+        </div>
+      </div>
+    </div>
+
+    <script>
+      const tl = gsap.timeline({ paused: true });
+
+      // Inisialisasi awal
+      tl.from("#hook-badge", { y: -40, opacity: 0, duration: 0.6, ease: "power3.out" }, 0.1);
+      tl.from("#hook-title", { scale: 0.94, opacity: 0, duration: 0.8, ease: "power3.out" }, 0.35);
+      tl.from("#hook-sub", { y: 25, opacity: 0, duration: 0.7, ease: "power3.out" }, 0.65);
+
+      // Kartu 1, 2, 3 muncul berurutan dengan punchy ease
+      tl.from("#card-1", { y: 50, opacity: 0, duration: 0.65, ease: "back.out(1.4)" }, 0.95);
+      tl.from("#card-2", { y: 50, opacity: 0, duration: 0.65, ease: "back.out(1.4)" }, 1.15);
+      tl.from("#card-3", { y: 50, opacity: 0, duration: 0.65, ease: "back.out(1.4)" }, 1.35);
+
+      tl.from("#hook-ticker", { opacity: 0, y: 15, duration: 0.6, ease: "power2.out" }, 1.6);
+
+      // Subtil pulse efek pada highlight tengah
+      tl.to("#card-2", { scale: 1.025, duration: 2, yoyo: true, repeat: 2, ease: "sine.inOut" }, 2.0);
+
+      window.__timelines = window.__timelines || {};
+      window.__timelines["long-hook-20261106"] = tl;
+    </script>
+  </body>
+</html>
