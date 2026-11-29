@@ -83,10 +83,12 @@ async function run() {
       const audioDur = parseFloat(durStr) || 0;
       console.log("Audio durasi:", audioDur, "s");
       if (audioDur > 0) {
+        const targetVideoKbps = Math.max(200, Math.min(1800, Math.floor((3.4 * 8192) / audioDur) - 96));
         const args = [
           "-y", "-v", "error", "-i", v.shorts,
-          "-vf", "scale=480:854",
-          "-c:v", "libx264", "-preset", "fast", "-crf", "32",
+          "-vf", "scale=720:1280:force_original_aspect_ratio=decrease,pad=720:1280:(ow-iw)/2:(oh-ih)/2",
+          "-c:v", "libx264", "-preset", "fast", "-crf", "26",
+          "-maxrate", `${targetVideoKbps}k`, "-bufsize", `${targetVideoKbps * 2}k`,
           "-c:a", "aac", "-b:a", "96k",
           "-t", String(audioDur),
           previewPath
