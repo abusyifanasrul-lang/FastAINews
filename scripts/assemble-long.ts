@@ -783,9 +783,11 @@ async function run(): Promise<void> {
       "-i", visualConcatMp4,
       "-i", masterAudioPath,
       "-c:v", "copy",
+      "-af", "loudnorm=I=-14:TP=-1.5:LRA=9",
       "-c:a", "aac",
       "-b:a", "192k",
       "-ar", "48000",
+      "-ac", "2",
       "-shortest",
       finalVideoPath,
     ], { stdio: "inherit" });

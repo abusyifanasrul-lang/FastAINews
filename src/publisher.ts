@@ -140,10 +140,10 @@ export async function publishToYouTube(contentId: number, privacy: "private" | "
     const sources = db.prepare("SELECT title, url, publisher FROM sources WHERE content_id = ?").all(contentId) as
       { title: string; url: string; publisher: string | null }[];
 
-    const title = c.topic_title ?? `Berita AI ${c.date}`;
-    const summary = c.script_text ?? c.caption ?? "";
+    const title = (c.topic_title ?? `Berita AI ${c.date}`).replace(/[<>]/g, "");
+    const summary = (c.script_text ?? c.caption ?? "").replace(/^[ \t]*[-•*]\s+/gm, "").replace(/[<>]/g, "");
     const srcLines = sources.map((s, i) => `${i + 1}. ${s.publisher ?? "Sumber"}: ${s.title}\n   ${s.url}`).join("\n");
-    const description = `${summary}\n\n📰 Sumber Berita:\n${srcLines}\n\n#AI #Teknologi #BeritaAI #ArtificialIntelligence`.slice(0, 4900);
+    const description = `${summary}\n\nSumber Berita:\n${srcLines}\n\n#AI #Teknologi #BeritaAI #ArtificialIntelligence #Shorts`.replace(/[<>]/g, "").slice(0, 4900);
     const id = await uploadYoutube(videoPath, title, description, privacy);
 
     db.prepare(

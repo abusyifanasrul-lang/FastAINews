@@ -1,5 +1,5 @@
 import { getContentWithSources, db } from "../src/db.js";
-import { mkdirSync, copyFileSync, existsSync, writeFileSync, readFileSync } from "node:fs";
+import { mkdirSync, copyFileSync, existsSync, writeFileSync, readFileSync, renameSync } from "node:fs";
 import { join } from "node:path";
 import { execFileSync, spawnSync } from "node:child_process";
 import { cpus } from "node:os";
@@ -10,10 +10,37 @@ import "dotenv/config";
 
 const COMPOSER = join(process.cwd(), "vendor-openmontage");
 
+function preparePortraitImage(srcPath: string, outPath: string): string {
+  try {
+    const dimRaw = execFileSync("ffprobe", [
+      "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=width,height", "-of", "csv=s=x:p=0", srcPath
+    ]).toString().trim();
+    const [w, h] = dimRaw.split("x").map(Number);
+    if (w && h && w > h) {
+      // 16:9 / landscape -> 1080x1920 contain-blur so nothing important is cropped off
+      execFileSync("ffmpeg", [
+        "-y", "-i", srcPath,
+        "-filter_complex", "[0:v]scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,gblur=sigma=28[bg];[0:v]scale=1040:-2[fg];[bg][fg]overlay=(W-w)/2:(H-h)/2,format=yuv420p",
+        "-frames:v", "1", outPath
+      ], { stdio: "pipe" });
+      return outPath;
+    }
+    execFileSync("ffmpeg", [
+      "-y", "-i", srcPath,
+      "-vf", "scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,format=yuv420p",
+      "-frames:v", "1", outPath
+    ], { stdio: "pipe" });
+    return outPath;
+  } catch {
+    copyFileSync(srcPath, outPath);
+    return outPath;
+  }
+}
+
 /**
  * Render vertical shorts via OpenMontage remotion-composer.
- *  - NewsShort (480x854) = vertical utk TikTok/Reels/Shorts (480p)
- * Props dibangun dari naskah → cuts (hero_title, text_card, callout).
+ *  - Explainer (1080x1920 FHD) = vertical 9:16 untuk TikTok/Reels/Shorts
+ * Props dibangun dari naskah → cuts visual (hero_title, image/video scene) + section_title overlays + WordCaption.
  */
 export async function renderVideos(date: string): Promise<{ shorts: string; durationSec: number }> {
   const c = getContentWithSources(date);
@@ -77,11 +104,21 @@ export async function renderVideos(date: string): Promise<{ shorts: string; dura
   const propsPath = join(process.cwd(), "news-props.json");
   writeFileSync(propsPath, JSON.stringify(props));
 
-  // render vertical (480p)
+  // render vertical 1080x1920 FHD + post-normalize audio -14 LUFS stereo
   const shorts = join(outDir, "shorts-916.mp4");
   const fps = 24;
   const totalFrames = Math.ceil(dur * fps);
-  renderComposition("Explainer", shorts, propsPath, 480, 854, totalFrames, fps);
+  renderComposition("Explainer", shorts, propsPath, 1080, 1920, totalFrames, fps);
+
+  const normShorts = join(outDir, "shorts-916-norm.mp4");
+  execFileSync("ffmpeg", [
+    "-y", "-i", shorts,
+    "-c:v", "copy",
+    "-af", "silenceremove=stop_periods=-1:stop_duration=0.6:stop_threshold=-45dB,loudnorm=I=-14:TP=-1.5:LRA=9",
+    "-c:a", "aac", "-ar", "48000", "-ac", "2", "-b:a", "192k",
+    normShorts,
+  ], { stdio: "pipe" });
+  renameSync(normShorts, shorts);
 
   db.prepare("UPDATE contents SET video_916_path = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?").run(shorts, c.id);
   return { shorts, durationSec: dur };
@@ -93,8 +130,9 @@ function renderComposition(comp: string, outFile: string, propsPath: string, wid
   // priority: REMOTION_BROWSER_EXECUTABLE (standard) → REMOTION_CHROMIUM_EXECUTABLE (legacy) → null (Remotion auto-download)
   const CHROME = process.env.REMOTION_BROWSER_EXECUTABLE || process.env.REMOTION_CHROMIUM_EXECUTABLE || "";
   const concurrency = Math.max(1, Math.min(2, cpus().length || 1));
+  const glFlag = process.platform === "win32" ? "--gl=angle" : "--gl=swangle";
   const args = [cli, "render", "src/index.tsx", comp, outFile,
-    `--props=${propsPath}`, "--codec=h264", `--width=${width}`, `--height=${height}`, `--fps=${fps}`, `--concurrency=${concurrency}`, "--quality=60", "--gl=swangle"];
+    `--props=${propsPath}`, "--codec=h264", `--width=${width}`, `--height=${height}`, `--fps=${fps}`, `--concurrency=${concurrency}`, "--quality=75", glFlag];
   if (totalFrames && totalFrames > 0) {
     args.push(`--frames=0-${totalFrames - 1}`);
   }
@@ -111,48 +149,52 @@ function renderComposition(comp: string, outFile: string, propsPath: string, wid
   }
 }
 
-// naskah → cuts utk Explainer
+// naskah → cuts visual + section_title overlays + WordCaption utk Explainer
 export function buildProps(title: string, script: string, dur: number, images: string[] = [], chunkDurations: number[] = [], titles: string[] = [], broll: string[] = []) {
-  // copy gambar ke public composer (staticFile) — resolveAsset butuh public/
-  // pertahankan ekstensi asli (png/webp/jpg) agar <Img> ke-resolve benar
   const pubDir = join(COMPOSER, "public");
   const publicImages: string[] = [];
   images.forEach((img, i) => {
     try {
-      const ext = img.match(/\.[a-z0-9]+$/i)?.[0]?.toLowerCase() ?? ".jpg";
-      const name = `newsimg${i + 1}${ext}`;
-      copyFileSync(img, join(pubDir, name));
+      const name = `norm_img_${i + 1}.png`;
+      preparePortraitImage(img, join(pubDir, name));
       publicImages.push(name);
     } catch {}
   });
 
-  const sentences = script.split(/(?<=[.!?])\s+/).map(s => s.trim()).filter(s => s.length > 0);
   const CUTS: any[] = [];
+  const OVERLAYS: any[] = [];
+  const CAPTIONS: { word: string; startMs: number; endMs: number }[] = [];
   let t = 0;
   const addCut = (cut: any) => { CUTS.push(cut); t = cut.out_seconds; };
 
-  // gambar pertama sbg background hero (relevan ke topik utama)
   const heroImg = publicImages[0];
+  const heroDur = Math.min(2.2, dur * 0.15);
 
-  // hero singkat: judul (2.5s) — pembuka narasi dimasukkan sbg text_card pertama
   addCut({
     id: "c1", type: "hero_title", text: title,
-    heroSubtitle: "Ringkasan AI Harian", in_seconds: 0, out_seconds: Math.min(2.5, dur),
+    heroSubtitle: "Ringkasan AI Harian", in_seconds: 0, out_seconds: heroDur,
     accentColor: "#22D3EE",
     backgroundColor: "#0A0F1A",
     textColor: "#FFFFFF",
-    ...(heroImg ? { backgroundImage: heroImg, backgroundOverlay: 0.6 } : {}),
+    ...(heroImg ? { backgroundImage: heroImg, backgroundOverlay: 0.55 } : {}),
   });
 
-  // setiap chunk = 1 topik = 1 text_card dengan label — pembagian jelas per topik
-  // chunkScript() sudah handle hook internal — gunakan langsung supaya identik dgn TTS
   const chunks: string[] = chunkScript(script);
+  const anims = ["ken-burns", "zoom-in", "pan-left", "pan-right"];
+  const rawTotalDur = chunkDurations.reduce((a, b) => a + b, 0);
+  const remainingWindow = Math.max(1, dur - heroDur - 1.2);
+  const scaleFactor = rawTotalDur > 0 ? remainingWindow / rawTotalDur : 1;
+
   for (let i = 0; i < chunks.length; i++) {
-    if (t >= dur - 2) break;
-    const segDur = chunkDurations[i] ?? Math.max(3.5, (dur - 2.5) / Math.max(1, chunks.length));
-    const imgIdx = Math.min(Math.floor(i / Math.max(1, chunks.length) * publicImages.length), publicImages.length - 1);
-    const bgImg = publicImages.length > 0 ? publicImages[imgIdx] : undefined;
-    // b-roll: klip video per topik (jika ada) — copy ke public composer (staticFile), lebih dinamis drpd gambar statis
+    if (t >= dur - 0.8) break;
+    const cutStart = t;
+    const rawSeg = chunkDurations[i] ?? Math.max(3.0, remainingWindow / Math.max(1, chunks.length));
+    const segDur = Math.min(dur - cutStart, rawSeg * scaleFactor);
+    const outSec = parseFloat(Math.min(cutStart + segDur, dur).toFixed(2));
+    if (outSec - cutStart < 0.2) continue;
+    const imgIdx = publicImages.length > 0 ? (i % publicImages.length) : -1;
+    const bgImg = imgIdx >= 0 ? publicImages[imgIdx] : undefined;
+
     let brollName: string | undefined;
     const bSrc = broll[i] ?? broll[Math.min(i, broll.length - 1)];
     if (bSrc) {
@@ -162,29 +204,64 @@ export function buildProps(title: string, script: string, dur: number, images: s
         brollName = bName;
       } catch {}
     }
-    // layout: chunk 0 = pembuka; chunks 1.. = topik ber-publisher
-    const topicLabel = i === 0 ? "Berita AI Harian" : (titles[i - 1] ?? `Poin ${i}`);
-    // Skala dinamis fontSize agar teks panjang tidak pernah meluap dari layar:
-    const cardFontSize = chunks[i].length > 140 ? 32 : chunks[i].length > 100 ? 36 : 42;
-    addCut({
-      id: `c${CUTS.length + 1}`, type: "text_card", text: chunks[i],
-      title: topicLabel,
-      in_seconds: t, out_seconds: Math.min(t + segDur, dur - 1),
-      fontSize: cardFontSize, color: "#F8FAFC", backgroundColor: "transparent",
-      ...(bgImg ? { backgroundImage: bgImg, backgroundOverlay: 0.65 }
-        : brollName ? { backgroundVideo: brollName, backgroundOverlay: 0.55 }
-        : heroImg ? { backgroundImage: heroImg, backgroundOverlay: 0.7 } : {}),
+
+    const topicLabel = i === 0 ? "Sorotan AI Hari Ini" : (titles[(i - 1) % Math.max(1, titles.length)] ?? `Topik ${i}`);
+    const useVideoFirst = i % 2 === 1 && brollName;
+    const visualSource = useVideoFirst ? brollName : (bgImg || brollName);
+
+    if (visualSource) {
+      addCut({
+        id: `c${CUTS.length + 1}`,
+        source: visualSource,
+        animation: anims[i % anims.length],
+        in_seconds: cutStart,
+        out_seconds: outSec,
+        backgroundColor: "#0F172A",
+      });
+    } else {
+      addCut({
+        id: `c${CUTS.length + 1}`,
+        type: "hero_title",
+        text: topicLabel,
+        heroSubtitle: title,
+        in_seconds: cutStart,
+        out_seconds: outSec,
+        accentColor: "#22D3EE",
+        backgroundColor: "#0A0F1A",
+        textColor: "#FFFFFF",
+      });
+    }
+
+    OVERLAYS.push({
+      type: "section_title",
+      text: topicLabel.slice(0, 32),
+      position: "top-left",
+      accentColor: "#22D3EE",
+      in_seconds: cutStart,
+      out_seconds: parseFloat(Math.min(outSec, cutStart + 2.8).toFixed(2)),
+    });
+
+    // Generate clean WordCaption entries synced to audio chunk timing
+    const words = chunks[i].split(/\s+/).filter(Boolean);
+    const chunkMs = Math.max(200, Math.round((outSec - cutStart) * 1000));
+    const totalChars = Math.max(1, words.reduce((a, w) => a + w.length, 0));
+    let wCursorMs = Math.round(cutStart * 1000);
+    words.forEach((w, wIdx) => {
+      const wDurMs = wIdx === words.length - 1
+        ? Math.max(80, Math.round(outSec * 1000) - wCursorMs)
+        : Math.max(80, Math.round((w.length / totalChars) * chunkMs));
+      CAPTIONS.push({ word: w, startMs: wCursorMs, endMs: wCursorMs + wDurMs });
+      wCursorMs += wDurMs;
     });
   }
 
-  // Outro modern: branding kartu penutup clean tanpa style 'jadul' callout
   const remainingTime = Math.max(0, dur - t);
-  if (remainingTime > 0.5) {
+  if (remainingTime > 0.6) {
     addCut({
       id: `c${CUTS.length + 1}`,
       type: "hero_title",
       text: "FastAINews",
-      heroSubtitle: "Kabar Kecerdasan Buatan Tercepat Setiap Hari ⚡",
+      heroSubtitle: "Kabar Kecerdasan Buatan Setiap Hari",
       in_seconds: t,
       out_seconds: dur,
       accentColor: "#38BDF8",
@@ -194,7 +271,6 @@ export function buildProps(title: string, script: string, dur: number, images: s
     });
   }
 
-  // Trim last cut out_seconds to audio duration to avoid trailing silence
   if (CUTS.length > 0) {
     const last = CUTS[CUTS.length - 1];
     if (last.out_seconds > dur) last.out_seconds = dur;
@@ -203,8 +279,8 @@ export function buildProps(title: string, script: string, dur: number, images: s
   return {
     theme: "flat-motion-graphics",
     cuts: CUTS,
-    overlays: [],
-    captions: [],
+    overlays: OVERLAYS,
+    captions: CAPTIONS,
     audio: { narration: { src: "voiceover.mp3", volume: 1 } },
   };
 }

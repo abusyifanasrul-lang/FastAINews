@@ -67,9 +67,9 @@ export async function publishToSocial(contentId: number): Promise<PublishResult[
   if (!videoPath) throw new Error("Tidak ada video");
 
   const sources = db.prepare("SELECT title, url, publisher FROM sources WHERE content_id = ?").all(contentId) as any[];
-  const summary = (c.script_text ?? c.caption ?? "").slice(0, 1500);
+  const cleanSummary = (c.script_text ?? c.caption ?? "").replace(/^[ \t]*[-•*]\s+/gm, "").replace(/[<>]/g, "").slice(0, 1500);
   const srcLines = sources.map((s, i) => `${i + 1}. ${s.publisher ?? "Sumber"}: ${s.title}`).join("\n");
-  const caption = `${summary}\n\n📰 Sumber:\n${srcLines}\n\n#AI #BeritaAI #Teknologi`;
+  const caption = `${cleanSummary}\n\nSumber:\n${srcLines}\n\n#AI #BeritaAI #Teknologi`;
 
   const thumbPath = join(process.cwd(), "content", c.date, "thumbnail.jpg");
   return publishToSocialDirect(videoPath, caption, c.date, contentId, existsSync(thumbPath) ? thumbPath : undefined);

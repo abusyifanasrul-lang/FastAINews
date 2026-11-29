@@ -165,46 +165,47 @@ async function synthSegment(text: string, outPath: string): Promise<{ dur: numbe
   }
 }
 
-/** Naskah → chunk per topik (pola sama dgn buildProps):
- * hook = kalimat pertama; sisanya di-split per colon-publisher.
- */
+export function formatTextForDisplay(text: string): string {
+  return text
+    .replace(/^[-•*]\s+/, "")
+    .replace(/^\d+[\.\)]\s+/, "")
+    .replace(/\*\*/g, "")
+    .trim();
+}
+
+export function formatTextForTts(text: string): string {
+  return formatTextForDisplay(text)
+    .replace(/\bOpenAI\b/g, "Open A-I")
+    .replace(/\bPony AI\b/g, "Poni A-I")
+    .replace(/\bKimi K3\.1 Pro\b/g, "Kimi K-3 poin 1 Pro")
+    .replace(/\bClaude Opus 5\.5\b/g, "Claude Opus 5 poin 5")
+    .replace(/\bNvidia\b/g, "En-vidia")
+    .replace(/\bMIT Tech Review\b/g, "M-I-T Tech Review")
+    .replace(/\bAI\b/g, "A-I");
+}
+
+/** Naskah → chunk per topik utk tampilan layar (tanpa distorsi fonetik TTS). */
 export function chunkScript(script: string, _size = 1): string[] {
-  // First, try splitting by newline and bullet points.
   const lines = script.split('\n').map(l => l.trim()).filter(l => l.length > 0);
-  // Check if lines start with bullet or number.
   const bulletRegex = /^[-•*]\s+/;
   const numberRegex = /^\d+[\.\)]\s+/;
   const hasBullet = lines.some(l => bulletRegex.test(l) || numberRegex.test(l));
   if (hasBullet) {
-    // Each bullet line is a chunk.
-    // Keep the first line as hook if it doesn't start with bullet.
     const chunks: string[] = [];
     let current = '';
     for (const line of lines) {
       if (bulletRegex.test(line) || numberRegex.test(line)) {
         if (current) { chunks.push(current.trim()); current = ''; }
-        let lineClean = line.replace(/^[-•*]\s+/, '').replace(/^\d+[\.\)]\s+/, '').trim();
-        // Ganti pelafalan brand asing agar tidak dibaca dengan dialek bahasa Inggris yang aneh
-        lineClean = lineClean
-          .replace(/\bOpenAI\b/g, "Open A.I.")
-          .replace(/\bPony AI\b/g, "Poni A.I.")
-          .replace(/\bKimi K3\.1 Pro\b/g, "Kimi K-3 poin 1 Pro")
-          .replace(/\bClaude Opus 5\.5\b/g, "Claude Opus 5 poin 5")
-          .replace(/\bNvidia\b/g, "En-vidia")
-          .replace(/\bMIT Tech Review\b/g, "M.I.T. Tech Review")
-          .replace(/\bAI\b/g, "A.I.");
-        current = lineClean;
+        current = formatTextForDisplay(line);
       } else {
-        current += (current ? ' ' : '') + line;
+        current += (current ? ' ' : '') + formatTextForDisplay(line);
       }
     }
     if (current) chunks.push(current.trim());
     return chunks.filter(c => c.length > 0);
   }
 
-  // Fallback: sentence-based detection jika naskah tidak memakai bullet.
-  // Batasi chunk maksimal ~180 karakter agar teks tidak meluap di screen dan narasi berirama.
-  const sentences = script.split(/(?<=[.!?])\s+/).map(s => s.trim()).filter(s => s.length > 0);
+  const sentences = script.split(/(?<=[.!?])\s+/).map(s => formatTextForDisplay(s)).filter(s => s.length > 0);
   const chunks: string[] = [];
   let cur = "";
   for (const s of sentences) {
@@ -230,17 +231,7 @@ export async function generateTtsChunks(text: string, outDir: string, filename: 
 
   // Bersihkan teks dan susun naskah mengalir alami untuk pembacaan lisan
   const lines = text.split("\n").map(l => l.trim()).filter(l => l.length > 0);
-  const cleanedLines = lines.map(line => {
-    let l = line.replace(/^[-•*]\s+/, "").replace(/^\d+[\.\)]\s+/, "").trim();
-    return l
-      .replace(/\bOpenAI\b/g, "Open A.I.")
-      .replace(/\bPony AI\b/g, "Poni A.I.")
-      .replace(/\bKimi K3\.1 Pro\b/g, "Kimi K-3 poin 1 Pro")
-      .replace(/\bClaude Opus 5\.5\b/g, "Claude Opus 5 poin 5")
-      .replace(/\bNvidia\b/g, "En-vidia")
-      .replace(/\bMIT Tech Review\b/g, "M.I.T. Tech Review")
-      .replace(/\bAI\b/g, "A.I.");
-  });
+  const cleanedLines = lines.map(line => formatTextForTts(line));
 
   const fullSpeechText = cleanedLines.join("\n\n");
   console.log(`  [tts] Menjalankan sintesis audio utuh (1 request, ${fullSpeechText.length} karakter)...`);
@@ -248,11 +239,11 @@ export async function generateTtsChunks(text: string, outDir: string, filename: 
   const { dur: durationSec, provider } = await synthSegment(fullSpeechText, audioPath);
   console.log(`  [tts] Sintesis audio utuh berhasil: ${durationSec.toFixed(2)}s [${provider}]`);
 
-  // Distribusikan timing tiap kartu/chunk secara proporsional sesuai panjang teks
+  // Distribusikan timing tiap segmen secara proporsional sesuai panjang teks
   const chunks = chunkScript(text);
   const totalChars = chunks.reduce((acc, c) => acc + c.length, 0);
   const chunkDurations: number[] = chunks.map(c => {
-    return parseFloat(((c.length / totalChars) * durationSec).toFixed(2));
+    return parseFloat(((c.length / Math.max(1, totalChars)) * durationSec).toFixed(2));
   });
 
   writeFileSync(join(outDir, "chunk-durations.json"), JSON.stringify(chunkDurations));

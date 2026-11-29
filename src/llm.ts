@@ -201,6 +201,16 @@ export function cleanAndValidateScript(raw: string, fallbackTitle: string): { sc
     script = script.slice(firstBullet).trim();
   }
 
+  // Deteksi klise pembuka generik
+  const bannedOpeners = [
+    /^(?:[-•*]\s*)?(?:Dunia (?:teknologi|kecerdasan buatan|AI)\b|Di era digital\b|Pernah(?:kah)?\s+(?:kamu|Anda)\b)/i,
+  ];
+  for (const regex of bannedOpeners) {
+    if (regex.test(script)) {
+      throw new Error(`LLM output menggunakan hook pembuka klise ("${regex.source}"). Script ditolak.`);
+    }
+  }
+
   // Deteksi sisa reasoning / monologue bahasa Inggris
   const reasoningIndicators = [
     /\bwe need to\b/i,
@@ -225,12 +235,12 @@ export function cleanAndValidateScript(raw: string, fallbackTitle: string): { sc
     throw new Error(`LLM output terdeteksi bukan Bahasa Indonesia yang valid (hanya ditemukan ${matchedCount} kata penghubung). Script ditolak.`);
   }
 
-  // Validasi panjang karakter (video 45-90s berkisar ~120-220 kata, normal 350-2000 char)
+  // Validasi panjang karakter (video 40-55s berkisar ~110-145 kata, normal 300-1700 char)
   if (script.length < 250) {
     throw new Error(`LLM output terlalu pendek (${script.length} char < 250 char). Script ditolak.`);
   }
-  if (script.length > 2500) {
-    throw new Error(`LLM output terlalu panjang (${script.length} char > 2500 char). Script ditolak.`);
+  if (script.length > 1800) {
+    throw new Error(`LLM output terlalu panjang (${script.length} char > 1800 char). Script ditolak.`);
   }
 
   return { script, topicTitle };
@@ -238,19 +248,19 @@ export function cleanAndValidateScript(raw: string, fallbackTitle: string): { sc
 
 /**
  * Susun naskah dari daftar sumber berita.
- * prompt guidance: hook→isi→analisis/prediksi→peluang awam→CTA, durasi 45-90 detik, Bahasa Indonesia.
+ * prompt guidance: hook→isi→analisis/prediksi→peluang awam→CTA, durasi 40-55 detik (<58s YT Shorts), Bahasa Indonesia.
  */
 export async function generateScript(items: NewsItem[]): Promise<{ script: string; topicTitle: string }> {
   const list = items.map((i, idx) => `${idx + 1}. [${i.publisher}] ${i.title}\n   ${i.url}`).join("\n");
 
-  const system = `Kamu penulis berita AI Bahasa Indonesia untuk video pendek (45-90 detik saat dibacakan, ~120-220 kata).
-Terdapat ${items.length} topik berita. KAMU WAJIB menyebut SEMUA ${items.length} topik dalam naskah — jangan buang satu pun. Tulis secara ringkas dan padat (1-2 kalimat per topik) agar total durasi naskah pas untuk video 45-90 detik.
+  const system = `Kamu penulis berita AI Bahasa Indonesia untuk video pendek (40-55 detik saat dibacakan, ~110-145 kata, WAJIB di bawah 58 detik agar lolos YouTube Shorts).
+Terdapat ${items.length} topik berita. KAMU WAJIB menyebut SEMUA ${items.length} topik dalam naskah — jangan buang satu pun. Tulis secara ringkas dan padat (1 kalimat tajam per topik) agar total durasi naskah pas 40-55 detik.
 Struktur wajib:
-1. Hook pembuka (1 kalimat, menarik) — singgung topik utama
+1. Hook pembuka (1 kalimat tajam & spesifik fakta utama — DILARANG klise seperti "Dunia teknologi...", "Dunia kecerdasan buatan...", "Di era digital...", atau "Pernahkah...")
 2. Ringkasan fakta — sebut SEMUA ${items.length} topik, tiap topik 1 kalimat padat dengan nama/publisher diikutkan
-3. Analisis/prediksi ke depan (1-2 kalimat)
-4. Peluang untuk orang awam (1-2 kalimat, konkret & actionable)
-5. CTA penutup (minta subscribe/ikuti)
+3. Analisis/prediksi ke depan (1 kalimat)
+4. Peluang untuk orang awam (1 kalimat, konkret & actionable)
+5. CTA penutup (1 kalimat singkat minta subscribe/ikuti)
 Bila durasi terasa penuh, prioritaskan kerangka fakta tiap topik tetap ada (boleh ringkas), jangan dihilangkan.
 Gunakan Bahasa Indonesia natural, gaya news presenter, tanpa kata "menurut sumber", tanpa markdown, tanpa emoji.
 Tulis naskah dengan SETIAP bagian (hook, fakta per topik, analisis, peluang, CTA) pada baris baru, dimulai dengan tanda strip (-) atau bullet (•). Pastikan setiap bagian berada di baris terpisah.
@@ -301,7 +311,7 @@ export async function generateScriptWithFeedback(
   feedback: string
 ): Promise<{ script: string; topicTitle: string }> {
   const list = items.map((i, idx) => `${idx + 1}. [${i.publisher}] ${i.title}\n   ${i.url}`).join("\n");
-  const system = `Kamu penulis berita AI Bahasa Indonesia untuk video pendek (45-90 detik, ~120-220 kata).
+  const system = `Kamu penulis berita AI Bahasa Indonesia untuk video pendek (40-55 detik, ~110-145 kata, WAJIB di bawah 58 detik).
 Kamu akan merevisi naskah yang sudah ada sesuai catatan reviewer.
 Terdapat ${items.length} topik berita. PERTAHANKAN cakupan SEMUA ${items.length} topik — revisi boleh ubah gaya/wording, jangan buang topik.
 Struktur tetap: hook → fakta (semua topik) → analisis → peluang awam → CTA.
